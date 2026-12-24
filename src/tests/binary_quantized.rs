@@ -1,7 +1,7 @@
 use crate::{
     distance::BinaryQuantizedEuclidean,
     tests::{create_database, rng},
-    Writer,
+    Reader, Writer,
 };
 
 #[test]
@@ -52,4 +52,33 @@ fn write_and_retrieve_binary_quantized_vector() {
     Tree 0: Descendants(Descendants { descendants: [0] })
     Item 0: Leaf(Leaf { header: NodeHeaderBinaryQuantizedEuclidean { bias: "0.0000" }, vector: [-1.0000, -1.0000, 1.0000, -1.0000, 1.0000, 1.0000, -1.0000, 1.0000, -1.0000, -1.0000, "other ..."] })
     "#);
+}
+
+// See https://github.com/meilisearch/arroy/issues/152
+#[test]
+fn iter_returns_vectors_with_the_index_dimensions() {
+    let handle = create_database::<BinaryQuantizedEuclidean>();
+    let mut wtxn = handle.env.write_txn().unwrap();
+    // 100 is not a multiple of 64, so the binary quantized codec stores the vector padded to 128 bits.
+    const DIMENSIONS: usize = 100;
+    let writer = Writer::new(handle.database, 0, DIMENSIONS);
+    let vector = [-0.5f32, 0.5].repeat(DIMENSIONS / 2);
+    writer.add_item(&mut wtxn, 0, &vector).unwrap();
+    writer.builder(&mut rng()).n_trees(1).build(&mut wtxn).unwrap();
+    wtxn.commit().unwrap();
+
+    let rtxn = handle.env.read_txn().unwrap();
+    let expected: Vec<f32> =
+        vector.iter().map(|x| if x.is_sign_positive() { 1.0 } else { -1.0 }).collect();
+
+    let (item, stored) = writer.iter(&rtxn).unwrap().next().unwrap().unwrap();
+    assert_eq!(item, 0);
+    assert_eq!(stored.len(), DIMENSIONS);
+    assert_eq!(stored, expected);
+
+    let reader = Reader::open(&rtxn, 0, handle.database).unwrap();
+    let (item, stored) = reader.iter(&rtxn).unwrap().next().unwrap().unwrap();
+    assert_eq!(item, 0);
+    assert_eq!(stored.len(), DIMENSIONS);
+    assert_eq!(stored, expected);
 }

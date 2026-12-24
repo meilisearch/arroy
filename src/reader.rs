@@ -281,13 +281,7 @@ impl<'t, D: Distance> Reader<'t, D> {
 
     /// Returns an iterator over the items vector.
     pub fn iter(&self, rtxn: &'t RoTxn) -> Result<ItemIter<'t, D>> {
-        Ok(ItemIter {
-            inner: self
-                .database
-                .remap_key_type::<PrefixCodec>()
-                .prefix_iter(rtxn, &Prefix::item(self.index))?
-                .remap_key_type::<KeyCodec>(),
-        })
+        ItemIter::new(self.database, self.index, self.dimensions, rtxn)
     }
 
     /// Return a [`QueryBuilder`] that lets you configure and execute a search request.
